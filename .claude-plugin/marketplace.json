@@ -1,0 +1,12 @@
+{
+  "name": "token-trim-marketplace",
+  "description": "Marketplace for the token-trim plugin",
+  "owner": { "name": "pavans" },
+  "plugins": [
+    {
+      "name": "token-trim",
+      "source": "./",
+      "description": "Shortens noisy build, test and lint output before Claude reads it"
+    }
+  ]
+}

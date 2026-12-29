@@ -1,0 +1,20 @@
+{
+  "description": "Trim noisy command output and record output sizes",
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash", "hooks": [
+        { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/trim.js"], "timeout": 10 }
+      ] }
+    ],
+    "PostToolUse": [
+      { "matcher": "*", "hooks": [
+        { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/usage.js"], "timeout": 10 }
+      ] }
+    ],
+    "PostToolUseFailure": [
+      { "matcher": "*", "hooks": [
+        { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/usage.js"], "timeout": 10 }
+      ] }
+    ]
+  }
+}
