@@ -45,6 +45,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - run: npm install --global typescript@7
       - run: npm run test:languages
 
   validate:

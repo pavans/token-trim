@@ -108,7 +108,7 @@ Each language test builds a small project with one deliberate failure in the mid
 | Ruby (rake test) | 3932 | 606 | 85% |
 | PHP (composer test) | 1837 | 540 | 71% |
 
-Python has only been checked against sample text. Kotlin, .NET, Swift, Dart, Elixir and Scala commands are recognized, but have not been run. Only Linux has been tested. On Windows, the plugin needs Claude Code's Bash tool (Git Bash).
+Python has only been checked against sample text. Kotlin, .NET, Swift, Dart, Elixir and Scala commands are recognized, but have not been run. The language projects have only been run on Linux. The unit tests also pass on Windows, and CI runs them on macOS too (see the badge above for the latest result). On Windows, the plugin needs Claude Code's Bash tool (Git Bash).
 
 ## Contributing
 
