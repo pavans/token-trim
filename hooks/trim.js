@@ -1,6 +1,7 @@
 'use strict';
 // PreToolUse hook: sends noisy build, test and lint commands through filter.js.
 // Any doubt or error means no output, so the original command runs unchanged.
+const fs = require('fs');
 const path = require('path');
 const { enabled } = require('./store');
 
@@ -104,11 +105,68 @@ const SHORT_WATCH = /^(?:tsc|mocha|rollup|webpack|jest-watch)\s(?:.*\s)?-w(?=\s|
 const INFO = /(?:^|\s)(?:--version|--help|-h)(?=\s|$)/;
 const JSON_OUTPUT = /[\s=-]json(?=\s|$)/; // machine-readable output must stay intact
 
-function shouldTrim(command, env = process.env) {
+const NO_WATCH = /(?:^|\s)--(?:no-watch(?:All|-all)?|watch(?:All|-all)?[=\s]false)(?=\s|$)/g;
+
+// Does this command text start a watcher, which never ends by itself?
+function watches(text) {
+  const s = text.replace(NO_WATCH, ' ');
+  if (WATCH.test(s) || s.split(/&&|\|\||[;&|]/).some((part) => SHORT_WATCH.test(normalize(part)))) return true;
+  if (/\bnodemon\b/.test(s)) return true;
+  if (/\bkarma\s+start\b/.test(s) && !/--single-run(?!=false)/.test(s)) return true;
+  if (s !== text) return false; // watching was turned off explicitly
+  return /\bng\s+(?:test|t)\b/.test(s) || (/\breact-scripts\s+test\b/.test(s) && !/\bCI=(?!false)\S/.test(s));
+}
+
+function findPackage(dir) {
+  for (let d = path.resolve(dir); ; d = path.dirname(d)) {
+    const file = path.join(d, 'package.json');
+    if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+    if (d === path.dirname(d)) return null;
+  }
+}
+
+const SCRIPT = /(?:^|[\s;&|(])(?:npm|pnpm|yarn|bun)\s+(?:run\s+|run-script\s+)?([\w:.-]+)([^;&|]*)/g;
+
+// "npm test" may start a watcher inside package.json, so follow scripts to what they run.
+function scriptWatches(text, scripts, depth = 0) {
+  if (depth > 5) return true;
+  for (const [, name, args] of text.matchAll(SCRIPT)) {
+    const key = name === 't' ? 'test' : name;
+    for (const k of ['pre' + key, key, 'post' + key]) {
+      if (typeof scripts[k] !== 'string') continue;
+      const body = k === key ? scripts[k] + args.replace(/\s--(?=\s)/, '') : scripts[k];
+      if (watches(body) || scriptWatches(body, scripts, depth + 1)) return true;
+    }
+  }
+  return false;
+}
+
+// Checks what a JavaScript command really runs. If that cannot be worked out, assume it watches.
+function hiddenWatch(command, cwd) {
+  const c = normalize(command);
+  if (!cwd || !/^(?:npm|pnpm|yarn|bun|nx|turbo)\s/.test(c)) return false;
+  const runsScript = !/^(?:nx|turbo)\s/.test(c);
+  // These run scripts from another package.json.
+  if (runsScript && /\s(?:-w|-ws|-r|-C|-F|--(?:workspaces?|prefix|filter|recursive|dir|cwd))(?=[\s=]|$)/.test(c)) return true;
+  try {
+    const pkg = findPackage(cwd);
+    if (!pkg) return false;
+    if (runsScript) {
+      const ci = /\bCI=(?!false)\S/.exec(command);
+      const scripts = pkg.scripts || {};
+      return scriptWatches(c, ci ? Object.fromEntries(Object.entries(scripts).map(([k, v]) => [k, 'CI=1 ' + v])) : scripts);
+    }
+    // nx test on Karma watches unless told not to.
+    const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+    return 'karma' in deps && /\btest\b/.test(c) && c.replace(NO_WATCH, ' ') === c;
+  } catch { return true; }
+}
+
+function shouldTrim(command, env = process.env, cwd = '') {
   if (typeof command !== 'string' || env.TOKEN_TRIM === '0' || /^\s*TOKEN_TRIM=0\s/.test(command)) return false;
   if (!isSimple(command)) return false;
   const c = normalize(command);
-  if (WATCH.test(c) || SHORT_WATCH.test(c) || INFO.test(c) || JSON_OUTPUT.test(c)) return false;
+  if (watches(c) || hiddenWatch(command, cwd) || INFO.test(c) || JSON_OUTPUT.test(c)) return false;
   const extra = (env.TOKEN_TRIM_EXTRA || '').split(',').map((s) => s.trim()).filter(Boolean);
   const hasPrefix = (s, p) => s.startsWith(p) && (s.length === p.length || /[\s:]/.test(s[p.length]));
   return COMMANDS.some((r) => r.test(c)) || isMake(c) ||
@@ -130,7 +188,7 @@ function wrap(command, session, env = process.env) {
 
 function decide(input, env = process.env) {
   const tool = input && input.tool_input;
-  if (!tool || input.tool_name !== 'Bash' || tool.run_in_background || !shouldTrim(tool.command, env)) return null;
+  if (!tool || input.tool_name !== 'Bash' || tool.run_in_background || !shouldTrim(tool.command, env, input.cwd)) return null;
   return {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',

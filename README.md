@@ -61,6 +61,8 @@ JavaScript/TypeScript, Python, Go, Rust, Java/Kotlin, .NET, C/C++, Ruby, PHP, Sw
 
 These are left unchanged: pipes, chains (`&&`, `||`, `;`), redirects to files, multi-line commands, subshells, trailing comments, watch mode, background commands and JSON output. So `cd app && mvn test` is not trimmed.
 
+For npm, yarn, pnpm and bun scripts, the hook reads `package.json` to see what the script runs. If it starts a watcher, such as `ng test` or `jest --watch`, the command is left unchanged. The same goes for scripts in another package (`-w`, `--prefix`, `--filter`), and for `nx test` in Karma projects. Add `--watch=false` to have those tests trimmed. A watcher hidden elsewhere, such as in a Makefile, is not detected.
+
 ## Settings
 
 Set these environment variables before starting Claude Code:

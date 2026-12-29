@@ -55,6 +55,37 @@ const no = ['npm test | tail', 'cd a && mvn test', 'npm test; ls', 'npm test || 
 for (const c of no) check('unchanged: ' + JSON.stringify(c), () => assert.equal(shouldTrim(c, {}), false));
 
 check('--watch=false is still trimmed', () => assert(shouldTrim('ng build --watch=false', {})));
+// Watchers hidden behind package.json scripts
+const project = (name, pkg) => {
+  const d = path.join(tmp, name);
+  fs.mkdirSync(path.join(d, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'package.json'), typeof pkg === 'string' ? pkg : JSON.stringify(pkg));
+  return path.join(d, 'src'); // hooks may run from a subfolder
+};
+const scripts = project('scripts', { scripts: {
+  test: 'ng test', 'test:once': 'ng test --watch=false', 'test:nowatch': 'ng test --no-watch', 'test:jest': 'jest --watch', 'test:run': 'jest',
+  'test:nested': 'npm run lint && yarn test:jest', 'test:loop': 'npm run test:loop', 'test:cra': 'react-scripts test', 'test:karma': 'karma start',
+  'test:karma1': 'karma start --single-run', 'test:pre': 'jest', 'pretest:pre': 'tsc -w', lint: 'eslint .', build: 'ng build', 'build:w': 'tsc -p . -w' } });
+for (const c of ['npm test', 'npm t', 'yarn test', 'pnpm run test', 'npm run test:jest', 'npm run test:nested', 'npm run test:loop', 'npm run test:cra',
+  'npm run test:karma', 'npm run test:pre', 'npm run build:w', 'npm run test:run -- --watch', 'npm test -w pkg', 'npm test --prefix app']) {
+  check('hidden watch, unchanged: ' + c, () => assert.equal(shouldTrim(c, {}, scripts), false));
+}
+for (const c of ['npm test -- --watch=false', 'npm test -- --no-watch', 'npm run test:once', 'npm run test:nowatch', 'npm run test:run', 'npm run lint',
+  'npm run build', 'npm run test:karma1', 'CI=1 npm run test:cra', 'npm run test:missing', 'mvn test']) {
+  check('no watch, trimmed: ' + c, () => assert.equal(shouldTrim(c, {}, scripts), true));
+}
+check('nx test: only Karma projects are treated as watching', () => {
+  const karma = project('karma', { devDependencies: { karma: '6' } });
+  const jest = project('jest', { devDependencies: { jest: '30' } });
+  assert(!shouldTrim('npx nx test app', {}, karma)); assert(shouldTrim('nx test app --watch=false', {}, karma));
+  assert(shouldTrim('nx build app', {}, karma)); assert(shouldTrim('npx nx test app', {}, jest));
+});
+check('unreadable package.json: unchanged', () => assert(!shouldTrim('npm test', {}, project('broken', '{oops'))));
+check('hook uses the session folder', () => {
+  const run = (command) => spawnSync('node', [path.join(__dirname, '../hooks/trim.js')], { input: JSON.stringify({ tool_name: 'Bash', cwd: scripts, tool_input: { command } }), env: env({ TOKEN_TRIM: undefined }), encoding: 'utf8' }).stdout;
+  assert.equal(run('npm test'), ''); assert.match(run('npm run lint'), /filter\.js/);
+});
+
 check('TOKEN_TRIM_EXTRA adds prefixes', () => {
   const e = { TOKEN_TRIM_EXTRA: 'just ci, ./build.sh' };
   assert(shouldTrim('just ci', e)); assert(shouldTrim('./build.sh --all', e));
