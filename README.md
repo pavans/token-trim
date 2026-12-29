@@ -1,5 +1,7 @@
 # token-trim
 
+[![CI](https://github.com/pavans/token-trim/actions/workflows/ci.yml/badge.svg)](https://github.com/pavans/token-trim/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A Claude Code plugin that shortens noisy build, test and lint output before Claude reads it. It keeps errors, file locations and the final summary, and it keeps the command's exit status. It also reports which tools produce the most output.
 
 ## Install
@@ -39,7 +41,7 @@ line 299
 
 The filter keeps:
 
-- the first 5 and last 15 lines
+- the first 5 and last 15 lines, or the last 40 if it recognizes no error
 - each error or `file:line:` location, with 1 line before and 3 after
 - whole Python tracebacks, and source excerpts under compiler errors
 - the first 30 warnings, and the first 10 of your own frames in each stack trace
@@ -86,8 +88,10 @@ The log stays on your machine, in `~/.claude/plugins/data/`, and nothing is sent
 ## Tests
 
 ```bash
-node tests/run.js
+npm test
 ```
+
+Use `npm run test:unit` for the quick checks only. There is nothing to install first.
 
 Each language test builds a small project with one deliberate failure in the middle of long output, then compares raw and trimmed runs. Characters are for these small projects only. **Your savings will differ.**
 
@@ -105,6 +109,10 @@ Each language test builds a small project with one deliberate failure in the mid
 | PHP (composer test) | 1837 | 540 | 71% |
 
 Python has only been checked against sample text. Kotlin, .NET, Swift, Dart, Elixir and Scala commands are recognized, but have not been run. Only Linux has been tested. On Windows, the plugin needs Claude Code's Bash tool (Git Bash).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md). To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 

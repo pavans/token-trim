@@ -1,8 +1,10 @@
 {
   "name": "token-trim",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Shortens noisy build, test and lint output before Claude reads it, and reports which tools produce the most output.",
   "author": { "name": "pavans" },
+  "homepage": "https://github.com/pavans/token-trim",
+  "repository": "https://github.com/pavans/token-trim",
   "license": "MIT",
   "keywords": ["tokens", "context", "build", "test", "lint", "hooks"]
 }

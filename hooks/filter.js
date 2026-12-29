@@ -9,6 +9,7 @@ const BEFORE = 1;
 const AFTER = 3;
 const HEAD = 5;
 const TAIL = 15;
+const TAIL_NO_ERRORS = 40; // show more when no error line was recognized
 const MAX_WARNINGS = 30;
 const MAX_FRAMES = 10;
 const MAX_BYTES = 64 * 1024 * 1024; // beyond this, stop buffering and pass through
@@ -64,6 +65,7 @@ function trimText(text) {
   mark(0, HEAD - 1);
   mark(n - TAIL, n - 1);
 
+  let errors = 0;
   let warnings = 0;
   let hiddenWarnings = 0;
   let frames = 0;
@@ -74,6 +76,7 @@ function trimText(text) {
     if (!FRAME.test(line)) frames = 0;
     const tb = TRACEBACK.exec(line);
     if (tb) {
+      errors++;
       // Keep the whole traceback, down to the exception line at its end.
       let end = i + 1;
       while (end < n - 1 && end - i < 60 && (lines[end] === '' || lines[end].startsWith(tb[1] + ' '))) end++;
@@ -82,6 +85,7 @@ function trimText(text) {
     }
     const kind = classify(line);
     if (kind === 'error') {
+      errors++;
       mark(i - BEFORE, i + AFTER);
       if (header >= 0 && TABLE_ROW.test(line)) keep[header] = 1;
     } else if (kind === 'warning') {
@@ -94,6 +98,8 @@ function trimText(text) {
     }
   }
 
+  if (!errors) mark(n - TAIL_NO_ERRORS, n - 1);
+
   const out = [];
   let kept = 0;
   for (let i = 0; i < n;) {
@@ -103,7 +109,7 @@ function trimText(text) {
     out.push(`[... ${i - start} lines hidden ...]`);
   }
   const more = hiddenWarnings ? `, ${hiddenWarnings} warnings hidden` : '';
-  out.push(`[token-trim: showing ${kept} of ${n} lines${more}. For full output, start the command with TOKEN_TRIM=0]`);
+  out.push(`[token-trim: showing ${kept} of ${n} lines${more}${errors ? '' : ', no error lines recognized'}. For full output, start the command with TOKEN_TRIM=0]`);
   const result = out.join('\n') + '\n';
   return result.length < text.length ? result : text;
 }

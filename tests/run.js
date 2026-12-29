@@ -1,5 +1,5 @@
 'use strict';
-// Run with: node tests/run.js
+// Run with: node tests/run.js [unit|languages]   (default: both)
 // Builds small failing projects in a temporary folder and compares raw and trimmed output.
 const assert = require('assert');
 const fs = require('fs');
@@ -15,8 +15,12 @@ const { report } = require('../scripts/report');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'token-trim-test-'));
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
 
+const only = process.argv[2] || '';
+if (!['', 'unit', 'languages'].includes(only)) { console.error('Usage: node tests/run.js [unit|languages]'); process.exit(2); }
+
 let failed = 0;
 function check(name, fn) {
+  if (only === 'languages') return;
   try { fn(); console.log('PASS  ' + name); } catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + e.message.split('\n').slice(0, 6).join('\n      ')); }
 }
 const range = (n, f) => Array.from({ length: n }, (_, i) => f(i + 1));
@@ -116,6 +120,11 @@ kept('carriage-return progress', `10%\r20%\rError: ${M}`);
 check('hides passing tests named after errors', () => assert(!trimText(sample('--- PASS: TestError (0.00s)')).includes('TestError')));
 check('hides "0 errors"', () => assert(!trimText(sample('0 errors, 0 warnings here')).includes('0 errors')));
 check('hides library stack frames', () => assert(!trimText(sample(noise(50, (i) => `\tat org.junit.X.y(X.java:${i})`))).includes('org.junit')));
+check('no recognized error: longer tail, and says so', () => {
+  const o = trimText(noise(300));
+  assert(o.includes('step 261 ')); assert(!o.includes('step 260 ')); assert(o.includes('no error lines recognized'));
+  assert(!trimText(sample(`Error: ${M}`)).includes('no error lines'));
+});
 check('caps warnings and says so', () => { const o = trimText(noise(300, (i) => `warning ${i}`)); assert(/\d+ warnings hidden/.test(o)); });
 check('eslint error keeps its file name', () => assert(trimText(sample(`/a/${M}.js\n${noise(60, (i) => `  ${i}:1  warning  w`)}\n  99:1  error  bad`)).includes(M)));
 check('under 100 lines is unchanged', () => { const t = noise(99) + '\n'; assert.equal(trimText(t), t); });
@@ -129,9 +138,18 @@ check('over 64 MB passes through complete', () => {
   const r = sh(wrap(`node -e "const s='x'.repeat(1023);let i=0;(function f(){while(i<70000){i++;if(!process.stdout.write(s+String.fromCharCode(10)))return process.stdout.once('drain',f)}})()"`, 's', {}));
   assert.equal(r.status, 0); assert.equal(r.stdout.length, 70000 * 1024);
 });
-check('terminated filter prints what it has', () => {
+// Windows ends processes without a signal the filter could catch.
+if (process.platform !== 'win32') check('terminated filter prints what it has', () => {
   const r = sh(`{ echo "partial ${M}"; sleep 3; } | node '${path.join(__dirname, '../hooks/filter.js')}' & sleep 1; kill -TERM $!; wait $!; echo "status $?"`);
   assert(r.stdout.includes(M)); assert(r.stdout.includes('status 0'));
+});
+
+// ---------- Release
+check('versions agree in plugin.json, package.json and CHANGELOG.md', () => {
+  const file = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const { version } = JSON.parse(file('.claude-plugin/plugin.json'));
+  assert.equal(JSON.parse(file('package.json')).version, version);
+  assert.equal(/^## \[(.+?)\]/m.exec(file('CHANGELOG.md'))[1], version);
 });
 
 // ---------- Usage report ----------
@@ -238,7 +256,13 @@ async function testLang(l) {
   return [l.name, raw.stdout.length, cut.stdout.length, Math.round((1 - cut.stdout.length / raw.stdout.length) * 100) + '%', raw.status, cut.status, 'yes', cut.stdout.includes(M) ? 'yes' : 'NO', ok ? 'PASS' : 'FAIL'];
 }
 
+function finish() {
+  console.log(failed ? `\n${failed} FAILED` : '\nAll checks passed');
+  process.exitCode = failed ? 1 : 0;
+}
+
 async function main() {
+  if (only === 'unit') { finish(); return; }
   // At most three toolchains at once, to keep the machine responsive.
   const queue = [...LANGS.entries()];
   const results = [];
@@ -247,7 +271,6 @@ async function main() {
   rows.push(untested('Python', 'sample text only'));
   for (const [n, t] of [['Kotlin', 'kotlinc'], ['.NET', 'dotnet'], ['Swift', 'swift'], ['Dart', 'dart'], ['Elixir', 'mix'], ['Scala', 'sbt']]) rows.push(untested(n, has(t) ? 'no fixture yet' : t + ' not installed'));
   console.log('\n' + rows.map((r, i) => '| ' + r.join(' | ') + ' |' + (i ? '' : '\n|' + r.map(() => '---|').join(''))).join('\n'));
-  console.log(failed ? `\n${failed} FAILED` : '\nAll checks passed');
-  process.exitCode = failed ? 1 : 0;
+  finish();
 }
 main();
