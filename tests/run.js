@@ -120,6 +120,41 @@ kept('carriage-return progress', `10%\r20%\rError: ${M}`);
 check('hides passing tests named after errors', () => assert(!trimText(sample('--- PASS: TestError (0.00s)')).includes('TestError')));
 check('hides "0 errors"', () => assert(!trimText(sample('0 errors, 0 warnings here')).includes('0 errors')));
 check('hides library stack frames', () => assert(!trimText(sample(noise(50, (i) => `\tat org.junit.X.y(X.java:${i})`))).includes('org.junit')));
+kept('SQL Server error (sample)', `Msg 208, Level 16, State 1, Server DB1, Line 3\nInvalid object name '${M}'.`);
+kept('stored procedure error (sample)', `Msg 50000, Level 16, State 1, Server DB1, Procedure dbo.SaveOrder, Line 12\n${M}`);
+kept('stored procedure missing object (sample)', `The module 'p' depends on the missing object '${M}'. The module will still be created; however, it cannot run successfully until the object exists.`);
+kept('renamed object caution (sample)', `Caution: Changing any part of an object name could break scripts and stored procedures. ${M}`);
+const rowsAffected = noise(150, (i) => `\n(${i} rows affected)`);
+const table = (end) => `id   name\n---- ----------\n${noise(120, (i) => `${i}    row_${i}_`)}\n${end}`;
+check('sqlcmd: keeps every SELECT row, hides row counts', () => {
+  for (const end of ['\n(120 rows affected)', '']) { // the second is SET NOCOUNT ON
+    const text = `${rowsAffected}\n${table(end)}\n${rowsAffected}\n`;
+    const o = trimText(text, true);
+    for (let i = 1; i <= 120; i++) assert(o.includes(`row_${i}_`), 'lost row ' + i);
+    assert(o.includes('id   name')); assert(o.length < text.length / 1.5);
+  }
+});
+check('sqlcmd: two results in a row are both complete', () => {
+  const o = trimText(`${rowsAffected}\n${table('\n(120 rows affected)')}\n${table('')}\n${rowsAffected}\n`, true);
+  assert.equal(o.match(/row_\d+_/g).length, 240);
+});
+check('sqlcmd: only script files are trimmed', () => {
+  for (const c of ['sqlcmd -S x -b -i a.sql', 'sqlcmd -ia.sql', 'sqlcmd.exe -S x -i "C:/my files/a.sql"']) {
+    assert(shouldTrim(c, {}), c); assert.match(wrap(c, 's', {}), /filter\.js' --sql\)$/);
+  }
+  for (const c of ['sqlcmd', 'sqlcmd -S x -Q "select 1"', 'sqlcmd -Q "exec p -i"', 'sqlcmd -q "x" -i a.sql', 'sqlcmd -i a.sql -h -1', 'sqlcmd -i a.sql -h-1', 'sqlcmd -I']) {
+    assert(!shouldTrim(c, {}), c); assert(!shouldTrim(c, { TOKEN_TRIM_EXTRA: 'sqlcmd' }), c + ' with EXTRA');
+  }
+});
+check('sqlcmd: the whole path works, with usage log and exit status', () => {
+  const bin = path.join(tmp, 'bin');
+  const d = path.join(tmp, 'sqldata');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'out.txt'), `${rowsAffected}\nMsg 547, Level 16, State 0, Server DB1, Line 2\n${M}\n${rowsAffected}\n`);
+  fs.writeFileSync(path.join(bin, 'sqlcmd'), '#!/bin/bash\ncat "$(dirname "$0")/out.txt"\nexit 1\n', { mode: 0o755 });
+  const r = sh(`PATH="$PWD/bin:$PATH"; ${wrap('sqlcmd -b -i a.sql', 's1', { CLAUDE_PLUGIN_DATA: d })}`);
+  assert.equal(r.status, 1); assert(r.stdout.includes(M)); assert(r.stdout.includes('lines hidden')); assert.equal(read(d)[0].a, r.stdout.length);
+});
 check('no recognized error: longer tail, and says so', () => {
   const o = trimText(noise(300));
   assert(o.includes('step 261 ')); assert(!o.includes('step 260 ')); assert(o.includes('no error lines recognized'));

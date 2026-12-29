@@ -100,6 +100,14 @@ function isSimple(command) {
   return quote === '';
 }
 
+// sqlcmd is trimmed only when it runs script files. Typed queries (-Q, -q) are left
+// alone, and so is -h -1: without headers, the filter cannot recognize result rows.
+function isSqlScript(c) {
+  const flags = c.replace(/"[^"]*"|'[^']*'/g, 'x');
+  return /\s(?:-i|--input-file[=\s])/.test(flags) && !/\s(?:-[Qq]|--(?:initial-)?query)/.test(flags) && !/\s(?:-h|--headers[=\s])\s*-1/.test(flags);
+}
+const isSqlcmd = (c) => /^sqlcmd(?=\s|$)/i.test(c);
+
 const WATCH = /(?:^|\s)--(?:watch(?:All|-all)?|continuous|pdb)(?!\S*=false)(?=$|[\s=])|(?:^|[\s:._-])watch(?=$|[\s:])|\s~/;
 const SHORT_WATCH = /^(?:tsc|mocha|rollup|webpack|jest-watch)\s(?:.*\s)?-w(?=\s|$)|^gradlew?\s(?:.*\s)?-t(?=\s|$)/;
 const INFO = /(?:^|\s)(?:--version|--help|-h)(?=\s|$)/;
@@ -167,6 +175,7 @@ function shouldTrim(command, env = process.env, cwd = '') {
   if (!isSimple(command)) return false;
   const c = normalize(command);
   if (watches(c) || hiddenWatch(command, cwd) || INFO.test(c) || JSON_OUTPUT.test(c)) return false;
+  if (isSqlcmd(c)) return isSqlScript(c);
   const extra = (env.TOKEN_TRIM_EXTRA || '').split(',').map((s) => s.trim()).filter(Boolean);
   const hasPrefix = (s, p) => s.startsWith(p) && (s.length === p.length || /[\s:]/.test(s[p.length]));
   return COMMANDS.some((r) => r.test(c)) || isMake(c) ||
@@ -179,6 +188,7 @@ const slashes = (p) => (process.platform === 'win32' ? p.replace(/\\/g, '/') : p
 function wrap(command, session, env = process.env) {
   const c = command.trim().replace(/\s+2>&1$/, '');
   let filter = 'node ' + quote(slashes(path.join(__dirname, 'filter.js')));
+  if (isSqlcmd(normalize(c))) filter += ' --sql';
   if (enabled(env) && env.CLAUDE_PLUGIN_DATA) {
     const id = String(session || '').replace(/[^\w-]/g, '') || 'unknown';
     filter += ` ${quote(slashes(env.CLAUDE_PLUGIN_DATA))} ${id}`;

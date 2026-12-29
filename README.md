@@ -65,6 +65,18 @@ These are left unchanged: pipes, chains (`&&`, `||`, `;`), redirects to files, m
 
 For npm, yarn, pnpm and bun scripts, the hook reads `package.json` to see what the script runs. If it starts a watcher, such as `ng test` or `jest --watch`, the command is left unchanged. The same goes for scripts in another package (`-w`, `--prefix`, `--filter`), and for `nx test` in Karma projects. Add `--watch=false` to have those tests trimmed. A watcher hidden elsewhere, such as in a Makefile, is not detected.
 
+### SQL Server
+
+`sqlcmd` is trimmed only when it runs script files, such as `sqlcmd -b -i migrate.sql`. Errors (`Msg ..., Level ...`) and all `SELECT` rows are kept; row counts and progress messages are hidden. These are left unchanged:
+
+- typed queries (`-Q` or `-q`)
+- scripts run without column headers (`-h -1`)
+- queries through a database connector (MCP), because the plugin only handles Bash commands
+
+This covers script files that create or change stored procedures, functions, views, triggers and tables, and scripts that run procedures with `EXEC`. Ordinary `PRINT` messages can be hidden, so use `RAISERROR` or `THROW` for anything that must be seen.
+
+Use `-b`, or `sqlcmd` reports success even when a statement fails. This has been tested with sample output, not a live SQL Server.
+
 ## Settings
 
 Set these environment variables before starting Claude Code:

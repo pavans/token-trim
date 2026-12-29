@@ -1,6 +1,6 @@
 'use strict';
 // Reads command output on stdin and prints a shorter version.
-// Usage: node filter.js [log folder] [session id]
+// Usage: node filter.js [--sql] [log folder] [session id]
 // Always exits 0, so the wrapper's pipefail reports the real command's status.
 const { append } = require('./store');
 
@@ -21,9 +21,10 @@ const ERROR = new RegExp([
   '\\w(?:Error|Exception|Failure)\\b',
   '\\b(?:cannot|can\'t|could not|unable to|undefined|unresolved|not found|no such|denied|segmentation fault|timed out|mismatch\\w*|not ok)\\b',
   '^\\s*(?:expected|received|actual|got|want|left|right)\\b\\s*[:=]',
+  '^Msg \\d+, Level \\d+', // SQL Server
   '^E\\s', '[✕✗✖✘×●]',
 ].join('|'), 'i');
-const WARNING = /\bwarn(?:ing|ings)?\b/i;
+const WARNING = /\bwarn(?:ing|ings)?\b|^Caution:/i;
 // "0 errors" and "Failures: 0" are good news.
 const ZERO = /\b(?:0|no)\s+(?:\w+\s+)?(?:errors?|failures?|failed|failing|warnings?)\b|\b(?:errors?|failures?|failed|fail|warnings?)\s*[:=]\s*0\b/gi;
 const ADDRESS = /\bhttps?:\/\/\S+|\b\d+(?:\.\d+){3}(?::\d+)?|\blocalhost:\d+/g;
@@ -41,6 +42,26 @@ const GUTTER = /^\s*(?:>\s*)?(?:\d+\s*)?\||^\s*-->|^\s*= (?:note|help)|^\s*\^/; 
 const TABLE_ROW = /^\s+\d+:\d+\s/; // eslint style, listed under a file name
 const FILE_HEADER = /^\S.*\.\w+$/;
 
+const SQL_RULE = /^-+(?:[\s,|;]+-+)*\s*$/; // the line under column names
+const SQL_COUNT = /^\(\d+ rows? affected\)/;
+
+// SELECT results are data, not noise: keep each one from its column names to its end.
+function markResults(lines, mark) {
+  for (let i = 1; i < lines.length; i++) {
+    if (!SQL_RULE.test(lines[i])) continue;
+    let blank = -1;
+    let end = i + 1;
+    while (end < lines.length && !SQL_COUNT.test(lines[end]) && !SQL_RULE.test(lines[end])) {
+      if (blank < 0 && lines[end].trim() === '') blank = end;
+      end++;
+    }
+    // Without a row count (SET NOCOUNT ON), a result ends at the first blank line.
+    if (blank >= 0 && !SQL_COUNT.test(lines[end] || '')) end = blank;
+    mark(i - 1, end);
+    i = end - 1;
+  }
+}
+
 // eslint-disable-next-line no-control-regex
 const clean = (s) => s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07/g, '').replace(/\r+$/, '').replace(/^.*\r/, '');
 
@@ -54,7 +75,7 @@ function classify(line) {
   return '';
 }
 
-function trimText(text) {
+function trimText(text, sql = false) {
   const body = text.replace(/\r?\n$/, '');
   const lines = body.split('\n').map(clean);
   const n = lines.length;
@@ -64,6 +85,7 @@ function trimText(text) {
   const mark = (from, to) => { for (let i = Math.max(0, from); i <= Math.min(n - 1, to); i++) keep[i] = 1; };
   mark(0, HEAD - 1);
   mark(n - TAIL, n - 1);
+  if (sql) markResults(lines, mark);
 
   let errors = 0;
   let warnings = 0;
@@ -120,7 +142,9 @@ function safeTrim(text, trim = trimText) {
 }
 
 function main() {
-  const [dir, session] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const sql = args[0] === '--sql';
+  const [dir, session] = sql ? args.slice(1) : args;
   let chunks = [];
   let size = 0;
   let done = false;
@@ -132,7 +156,7 @@ function main() {
     done = true;
     const raw = Buffer.concat(chunks);
     const text = raw.toString('utf8');
-    const result = safeTrim(text);
+    const result = safeTrim(text, (t) => trimText(t, sql));
     if (dir && result !== text) append(dir, { s: session, k: 'trim', b: text.length, a: result.length });
     process.stdout.write(result === text ? raw : result, after);
   };

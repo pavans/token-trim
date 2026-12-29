@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org).
 
+## [0.3.0] - 2026-12-29
+
+### Added
+- `sqlcmd` script files are trimmed. SQL Server errors and all `SELECT` rows are kept, and typed queries are left unchanged.
+
 ## [0.2.0] - 2026-12-29
 
 ### Added
